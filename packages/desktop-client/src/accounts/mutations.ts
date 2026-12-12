@@ -62,6 +62,8 @@ type CreateAccountPayload = {
   offBudget: boolean;
   // [fork:mc D-012] Account currency; the balance is in this currency
   mc_currency?: string | null;
+  accountGroupId?: AccountGroupEntity['id'] | null;
+  newAccountGroupName?: AccountGroupEntity['name'];
 };
 
 export function useCreateAccountMutation() {
@@ -75,6 +77,8 @@ export function useCreateAccountMutation() {
       balance,
       offBudget,
       mc_currency,
+      accountGroupId,
+      newAccountGroupName,
     }: CreateAccountPayload) => {
       const id = await send('account-create', {
         name,
@@ -82,6 +86,8 @@ export function useCreateAccountMutation() {
         offBudget,
         // [fork:mc D-012]
         mc_currency,
+        accountGroupId,
+        newAccountGroupName,
       });
       return id;
     },

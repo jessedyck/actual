@@ -34,11 +34,13 @@ export async function finishMcReconciliation(
   accountId: AccountEntity['id'],
   reconcileAmount: number | null,
   lock: () => Promise<void> = () => lockTransactions(accountId),
-) {
+): Promise<boolean> {
   const cleared = await getMcClearedBalance(accountId);
   if ((reconcileAmount ?? 0) - cleared === 0) {
     await lock();
+    return true;
   }
+  return false;
 }
 
 /**

@@ -8,7 +8,7 @@ import { send, sendCatch } from '@actual-app/core/platform/client/connection';
 import * as monthUtils from '@actual-app/core/shared/months';
 // [fork:mc D-018]
 import { toRulesAmount } from '@actual-app/core/shared/multi-currency';
-import { q } from '@actual-app/core/shared/query';
+import { escapeAqlString, q } from '@actual-app/core/shared/query';
 import type {
   RecurConfig,
   ScheduleEntity,
@@ -107,7 +107,9 @@ export function ScheduleEditModal({ id, transaction }: ScheduleEditModalProps) {
 
     if (state.fields.name) {
       const { data: sameName } = await aqlQuery(
-        q('schedules').filter({ name: state.fields.name }).select('id'),
+        q('schedules')
+          .filter({ name: escapeAqlString(state.fields.name) })
+          .select('id'),
       );
       if (sameName.length > 0 && sameName[0].id !== state.schedule.id) {
         dispatch({

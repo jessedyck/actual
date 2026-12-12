@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -89,7 +90,10 @@ import { getPrettyPayee } from '#components/mobile/utils';
 // [fork:mc D-013]
 import { McAmountCurrencyHint } from '#components/multi-currency/McAmountCurrencyHint';
 import { MobilePageHeader, Page } from '#components/Page';
-import { propagateRuleChangeToSubtransactions } from '#components/transactions/applyRulesToTransaction';
+import {
+  propagateRuleChangeToSubtransactions,
+  transactionForRulesFromList,
+} from '#components/transactions/applyRulesToTransaction';
 import {
   getClearedFieldNames,
   shouldApplyRuleChange,
@@ -806,7 +810,7 @@ const TransactionEditInner = memo<TransactionEditInnerProps>(
           onConfirmSave();
         }
       }
-    }, [isAdding, dispatch, navigate, onSave, unserializedTransactions, t]);
+    }, [isAdding, dispatch, navigate, onSave, unserializedTransactions]);
 
     const onSchedule = useCallback(async () => {
       const [unserializedTransaction] = unserializedTransactions;
@@ -1201,7 +1205,12 @@ const TransactionEditInner = memo<TransactionEditInnerProps>(
       transferAccount: getTransferAccount(transaction),
     });
 
-    const transactionDate = parseDate(transaction.date, dateFormat, new Date());
+    const [referenceDate] = useState(() => new Date());
+    const transactionDate = parseDate(
+      transaction.date,
+      dateFormat,
+      referenceDate,
+    );
     const dateDefaultValue = monthUtils.dayFromDate(transactionDate);
 
     const remaining = transaction.error?.difference ?? 0;
@@ -1621,6 +1630,10 @@ function TransactionEditUnconnected({
   const [fetchedTransactions, setFetchedTransactions] = useState<
     TransactionEntity[]
   >([]);
+  const transactionsRef = useRef(transactions);
+  useLayoutEffect(() => {
+    transactionsRef.current = transactions;
+  }, [transactions]);
   const isAdding = useRef(false);
   const isDeleted = useRef(false);
   // [fork:mc D-013] Amounts are held in each transaction's account
@@ -1769,12 +1782,21 @@ function TransactionEditUnconnected({
           newTransaction.id,
         );
 
+        // Mobile keeps splits as a flat parent+children list. Group them
+        // before rules-run so an already-applied split rule sees existing
+        // children (same as desktop). Otherwise re-running the rule creates
+        // new child ids and later parent edits (notes/account) fail (#9189).
+        const transactionForRules = transactionForRulesFromList(
+          transactionsRef.current,
+          newTransaction,
+        );
+
         // [fork:mc D-013] Rules see stored fields
         const afterRules = await runRulesInAccountCurrency(
-          newTransaction,
+          transactionForRules,
           currencyOf(newTransaction.account),
         );
-        const diff = getChangedValues(newTransaction, afterRules);
+        const diff = getChangedValues(transactionForRules, afterRules);
 
         if (diff) {
           Object.keys(diff).forEach(key => {
@@ -1789,7 +1811,7 @@ function TransactionEditUnconnected({
               (updatedField === 'payee' ||
                 shouldApplyRuleChange(
                   field,
-                  newTransaction[field],
+                  Reflect.get(transactionForRules, field),
                   diff[field],
                 ))
             ) {
@@ -1798,14 +1820,30 @@ function TransactionEditUnconnected({
             }
           });
 
+          const parentForPropagate: TransactionEntity = {
+            ...transactionForRules,
+            ...newTransaction,
+          };
           const subtransactions = propagateRuleChangeToSubtransactions(
-            newTransaction,
+            parentForPropagate,
             diff.subtransactions,
             updatedField,
             clearedFields.current,
           );
           if (subtransactions) {
             newTransaction.subtransactions = subtransactions;
+            changedFields.add('subtransactions');
+          } else if (
+            diff.subtransactions &&
+            (updatedField === 'payee' ||
+              shouldApplyRuleChange(
+                'subtransactions',
+                transactionForRules.subtransactions,
+                diff.subtransactions,
+              ))
+          ) {
+            // First time a split rule converts this row into a parent.
+            newTransaction.subtransactions = diff.subtransactions;
             changedFields.add('subtransactions');
           }
         }
@@ -1826,6 +1864,37 @@ function TransactionEditUnconnected({
         for (const field of changedFields) {
           (merged as Record<string, unknown>)[field] = newTransaction[field];
         }
+
+        // When editing a split parent without a fresh subtransactions payload
+        // from rules, re-attach the latest children so updateTransaction keeps
+        // the existing split structure.
+        if (
+          !merged.subtransactions &&
+          (merged.is_parent || latestTransaction.is_parent)
+        ) {
+          const children = prevTransactions.filter(
+            t => t.is_child && t.parent_id === merged.id,
+          );
+          merged.subtransactions = children;
+          merged.is_parent = true;
+
+          const updated = updateTransaction(prevTransactions, merged).data;
+          // updateTransaction → makeChild clears child.error; restore any that
+          // were already on the flat list so split-error UI stays correct.
+          const childErrors = new Map(
+            children
+              .filter(c => c.error != null)
+              .map(c => [c.id, c.error!] as const),
+          );
+          if (childErrors.size === 0) {
+            return updated;
+          }
+          return updated.map(t => {
+            const error = childErrors.get(t.id);
+            return error !== undefined ? { ...t, error } : t;
+          });
+        }
+
         return updateTransaction(prevTransactions, merged).data;
       });
 
@@ -2110,12 +2179,7 @@ function TransactionEditUnconnected({
   );
 }
 
-type TransactionEditProps = Omit<
-  TransactionEditUnconnectedProps,
-  'categories' | 'accounts' | 'payees' | 'lastTransaction' | 'dateFormat'
->;
-
-export const TransactionEdit = (props: TransactionEditProps) => {
+export const TransactionEdit = () => {
   const { data: { list: categories } = { list: [] } } = useCategories();
   const { data: payees = [] } = usePayees();
   const lastTransaction = useSelector(
@@ -2127,7 +2191,6 @@ export const TransactionEdit = (props: TransactionEditProps) => {
   return (
     <SingleActiveEditFormProvider formName="mobile-transaction">
       <TransactionEditUnconnected
-        {...props}
         categories={categories}
         payees={payees}
         lastTransaction={lastTransaction}

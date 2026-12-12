@@ -47,7 +47,6 @@ import { FieldMappings } from './FieldMappings';
 import { InOutOption } from './InOutOption';
 import { MultiplierOption } from './MultiplierOption';
 import { Transaction } from './Transaction';
-import type { DateFormat, FieldMapping, ImportTransaction } from './utils';
 import {
   applyFieldMappings,
   dateFormats,
@@ -58,6 +57,7 @@ import {
   parseDate,
   stripCsvImportTransaction,
 } from './utils';
+import type { DateFormat, FieldMapping, ImportTransaction } from './utils';
 
 function CheckboxToggle({
   id,
@@ -85,8 +85,18 @@ function getFileType(filepath: string): string {
   const m = filepath.match(/\.([^.]*)$/);
   if (!m) return 'ofx';
   const rawType = m[1].toLowerCase();
-  if (rawType === 'tsv') return 'csv';
+  if (rawType === 'tsv' || rawType === 'xlsx') return 'csv';
   return rawType;
+}
+
+// .xlsx files go through the CSV import, but keep their own date format.
+function isXlsxFile(filename: string) {
+  return /\.xlsx$/i.test(filename);
+}
+
+function getDateFormatPrefKey(accountId: string, filename: string) {
+  const filetype = isXlsxFile(filename) ? 'xlsx' : getFileType(filename);
+  return `parse-date-${accountId}-${filetype}`;
 }
 
 function getInitialDateFormat(transactions, mappings) {
@@ -186,7 +196,7 @@ const parseOptionKeys = [
   'importNotes',
 ] satisfies Array<keyof ParseFileOptions>;
 
-function shouldPreserveImportSettingsForParse(
+export function shouldPreserveImportSettingsForParse(
   lastParse: LastParse | null,
   filename: string,
   fileType: string,
@@ -443,7 +453,7 @@ export function ImportTransactionsModal({
             setSplitMode(splitMode);
 
             const parseDateFormat =
-              prefs[`parse-date-${accountId}-${filetype}`] ||
+              prefs[getDateFormatPrefKey(accountId, filename)] ||
               getInitialDateFormat(transactions, mappings);
             setParseDateFormat(
               isDateFormat(parseDateFormat) ? parseDateFormat : null,
@@ -480,7 +490,7 @@ export function ImportTransactionsModal({
   }
 
   useEffect(() => {
-    const fileType = getFileType(originalFileName);
+    const fileType = getFileType(filename);
     const parseOptions = getParseOptions(fileType, {
       delimiter,
       encoding: csvEncoding,
@@ -499,22 +509,22 @@ export function ImportTransactionsModal({
     const lastParse = lastParseRef.current;
     const shouldPreserveImportSettings = shouldPreserveImportSettingsForParse(
       lastParse,
-      originalFileName,
+      filename,
       fileType,
       parseOptions,
     );
 
     lastParseRef.current = {
-      filename: originalFileName,
+      filename,
       fileType,
       options: parseOptions,
     };
 
-    void parse(originalFileName, parseOptions, {
+    void parse(filename, parseOptions, {
       preserveImportSettings: shouldPreserveImportSettings,
     });
   }, [
-    originalFileName,
+    filename,
     delimiter,
     csvEncoding,
     hasHeaderRow,
@@ -559,29 +569,37 @@ export function ImportTransactionsModal({
       filters: [
         {
           name: 'Financial Files',
-          extensions: ['qif', 'ofx', 'qfx', 'csv', 'tsv', 'xml'],
+          extensions: ['qif', 'ofx', 'qfx', 'csv', 'tsv', 'xlsx', 'xml'],
         },
       ],
     });
 
-    const fileType = getFileType(res[0]);
-    const parseOptions = getParseOptions(fileType, {
-      delimiter,
-      encoding: csvEncoding,
-      hasHeaderRow,
-      skipStartLines,
-      skipEndLines,
-      fallbackMissingPayeeToMemo,
-      importNotes,
-      swapPayeeAndMemo: getSwapOption(
-        fileType,
-        ofxSwapPayeeAndMemo,
-        qifSwapPayeeAndMemo,
-        camtSwapPayeeAndMemo,
-      ),
-    });
-
-    void parse(res[0], parseOptions);
+    if (res?.[0]) {
+      const nextFilename = res[0];
+      if (nextFilename === filename) {
+        const fileType = getFileType(nextFilename);
+        const options = getParseOptions(fileType, {
+          delimiter,
+          encoding: csvEncoding,
+          hasHeaderRow,
+          skipStartLines,
+          skipEndLines,
+          fallbackMissingPayeeToMemo,
+          importNotes,
+          swapPayeeAndMemo: getSwapOption(
+            fileType,
+            ofxSwapPayeeAndMemo,
+            qifSwapPayeeAndMemo,
+            camtSwapPayeeAndMemo,
+          ),
+        });
+        void parse(nextFilename, options, {
+          preserveImportSettings: false,
+        });
+      } else {
+        setFilename(nextFilename);
+      }
+    }
   }
 
   function onUpdateFields(field, name) {
@@ -730,7 +748,7 @@ export function ImportTransactionsModal({
     }
 
     if (!isOfxFile(filetype) && !isCamtFile(filetype)) {
-      const key = `parse-date-${accountId}-${filetype}`;
+      const key = getDateFormatPrefKey(accountId, filename);
       savePrefs({ [key]: parseDateFormat });
     }
 
@@ -1198,6 +1216,7 @@ export function ImportTransactionsModal({
                           ['~', '~'],
                         ]}
                         value={delimiter}
+                        disabled={isXlsxFile(filename)}
                         onChange={value => {
                           setDelimiter(value);
                         }}
@@ -1226,6 +1245,7 @@ export function ImportTransactionsModal({
                           ['iso-8859-2', t('ISO-8859-2')],
                         ]}
                         value={csvEncoding}
+                        disabled={isXlsxFile(filename)}
                         onChange={value => {
                           setCsvEncoding(value);
                         }}

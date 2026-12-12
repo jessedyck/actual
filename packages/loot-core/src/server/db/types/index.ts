@@ -33,6 +33,7 @@ export type DbAccount = {
     | 'attention-required'
     | 'rate-limit-exceeded'
     | 'timed-out'
+    | 'server-down'
     | 'account-missing'
     | 'not-configured'
     | null;
@@ -76,7 +77,7 @@ export type DbCategory = {
   hidden: 1 | 0;
   goal_def?: JsonString | null;
   cleanup_def?: JsonString | null;
-  template_settings?: { source: 'notes' | 'ui' };
+  template_settings?: { source: 'notes' | 'ui'; autoMigrate?: false };
   tombstone: 1 | 0;
 };
 
@@ -300,6 +301,7 @@ export type DbCustomReport = {
 export type DbDashboardPage = {
   id: string;
   name: string;
+  sort_order: number;
   tombstone: 1 | 0;
 };
 

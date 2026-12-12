@@ -3,7 +3,12 @@ import type { IRuleOptions } from '@rschedule/core';
 import * as d from 'date-fns';
 
 import { Condition } from '#server/rules';
-import type { RuleConditionEntity, ScheduleEntity } from '#types/models';
+import { RSchedule } from '#server/util/rschedule';
+import type {
+  RecurConfig,
+  RuleConditionEntity,
+  ScheduleEntity,
+} from '#types/models';
 
 import * as monthUtils from './months';
 import { q } from './query';
@@ -196,7 +201,85 @@ type ScheduleRuleOptions = IRuleOptions & {
   frequency: string;
   interval?: number;
   byHourOfDay?: number[];
+  byDayOfMonth?: number[];
+  byMonthOfYear?: number[];
 };
+
+function getShortMonthDayValues(config: RecurConfig): number[] {
+  const patterns = config.patterns ?? [];
+  const days = patterns.filter(p => p.type === 'day');
+
+  if (days.length > 0) {
+    return days.map(p => p.value);
+  }
+
+  if (patterns.length === 0) {
+    const startDay = parseInt(monthUtils.format(config.start, 'd'), 10);
+    return startDay >= 29 ? [startDay] : [];
+  }
+
+  return [];
+}
+
+function getShortMonthFallbackMonths(config: RecurConfig): number[] {
+  const dayValues = getShortMonthDayValues(config);
+
+  if (
+    dayValues.length === 0 ||
+    dayValues.includes(-1) ||
+    (dayValues.length === 1 && dayValues[0] === 31) ||
+    !dayValues.some(v => v >= 29)
+  ) {
+    return [];
+  }
+
+  const interval = config.interval || 1;
+  const startMonth = parseInt(config.start.slice(5, 7), 10);
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const step = gcd(interval, 12);
+
+  return [
+    ...new Set(
+      dayValues
+        .filter(v => v >= 29)
+        .flatMap(v => (v === 31 ? [2, 4, 6, 9, 11] : [2])),
+    ),
+  ]
+    .sort((a, b) => a - b)
+    .filter(m => (((m - startMonth) % step) + step) % step === 0);
+}
+
+export function hasShortMonthFallback(config: RecurConfig): boolean {
+  return getShortMonthFallbackMonths(config).length > 0;
+}
+
+// `count` is applied per rule by rschedule, so a schedule made of several
+// rules (e.g. the short-month fallback pair) would count occurrences once per
+// rule. Bound the rules with the date of the nth occurrence of the combined,
+// deduplicated stream instead. rschedule's `end` is inclusive, so the nth
+// occurrence itself stays part of the schedule.
+function withCombinedOccurrenceEnd(
+  config,
+  rules: ScheduleRuleOptions[],
+): ScheduleRuleOptions[] {
+  const schedule = new RSchedule({
+    rrules: rules.map(rule => ({ ...rule, count: undefined })),
+  });
+
+  const occurrences = schedule
+    .occurrences({
+      start: monthUtils.parseDate(config.start),
+      take: config.endOccurrences,
+    })
+    .toArray();
+
+  const end = occurrences[occurrences.length - 1]?.date;
+  if (!end) {
+    return rules;
+  }
+
+  return rules.map(rule => ({ ...rule, count: undefined, end }));
+}
 
 export function recurConfigToRSchedule(config) {
   const base: ScheduleRuleOptions = {
@@ -229,24 +312,88 @@ export function recurConfigToRSchedule(config) {
     case 'weekly':
       // Nothing to do
       return [base];
-    case 'monthly':
-      if (config.patterns && config.patterns.length > 0) {
-        const days = config.patterns.filter(p => p.type === 'day');
-        const dayNames = config.patterns.filter(p => p.type !== 'day');
+    case 'monthly': {
+      const patterns = config.patterns ?? [];
+      const days = patterns.filter(p => p.type === 'day');
+      const dayNames = patterns.filter(p => p.type !== 'day');
 
-        return [
-          days.length > 0 && { ...base, byDayOfMonth: days.map(p => p.value) },
-          dayNames.length > 0 && {
-            ...base,
-            byDayOfWeek: dayNames.map(p => [abbrevDay(p.type), p.value]),
-          },
-        ].filter(Boolean);
-      } else {
-        // Nothing to do
+      let dayValues: number[] = [];
+      if (days.length > 0) {
+        dayValues = days.map(p => p.value);
+      } else if (patterns.length === 0) {
+        const startDay = parseInt(monthUtils.format(config.start, 'd'), 10);
+        if (startDay <= 28) {
+          // Nothing to do
+          return [base];
+        }
+        dayValues = [startDay];
+      }
+
+      let dayRules: ScheduleRuleOptions[] = [];
+
+      if (dayValues.length > 0) {
+        const dayRule: ScheduleRuleOptions = {
+          ...base,
+          byDayOfMonth: dayValues,
+        };
+
+        if (dayValues.includes(-1)) {
+          dayRules = [dayRule];
+        } else if (dayValues.length === 1 && dayValues[0] === 31) {
+          dayRules = [{ ...base, byDayOfMonth: [31, -1] }];
+        } else if (dayValues.some(v => v >= 29)) {
+          const fallbackMonths = getShortMonthFallbackMonths(config);
+
+          if (fallbackMonths.length > 0) {
+            dayRules = [
+              dayRule,
+              {
+                ...base,
+                byMonthOfYear: fallbackMonths,
+                byDayOfMonth: [-1],
+              },
+            ];
+          } else {
+            dayRules = [dayRule];
+          }
+        } else {
+          dayRules = [dayRule];
+        }
+      }
+
+      const rules = [
+        ...dayRules,
+        dayNames.length > 0 && {
+          ...base,
+          byDayOfWeek: dayNames.map(p => [abbrevDay(p.type), p.value]),
+        },
+      ].filter(Boolean);
+
+      if (config.endMode === 'after_n_occurrences' && rules.length > 1) {
+        return withCombinedOccurrenceEnd(config, rules);
+      }
+
+      return rules;
+    }
+    case 'yearly': {
+      const startMonth = parseInt(config.start.slice(5, 7), 10);
+      const startDay = parseInt(config.start.slice(8, 10), 10);
+
+      if (startMonth !== 2 || startDay !== 29) {
         return [base];
       }
-    case 'yearly':
-      return [base];
+
+      const rules: ScheduleRuleOptions[] = [
+        base,
+        { ...base, byMonthOfYear: [2], byDayOfMonth: [-1] },
+      ];
+
+      if (config.endMode === 'after_n_occurrences') {
+        return withCombinedOccurrenceEnd(config, rules);
+      }
+
+      return rules;
+    }
     default:
       throw new Error('Invalid recurring date config');
   }
@@ -419,6 +566,89 @@ export function scheduleIsRecurring(dateCond: Condition | null) {
   return value.type === 'recur';
 }
 
+// Two independent effects can put a raw occurrence "in reach" of
+// [startDay, endDay) even though its raw timestamp falls outside the exact,
+// unpadded window — so the raw-date query below must be padded on both ends
+// to compensate for both:
+//   1. Weekend adjustment (getDateWithSkippedWeekend) shifts a raw
+//      occurrence by at most 2 days (Saturday -> Monday for 'after',
+//      Sunday -> Friday for 'before').
+//   2. recurConfigToRSchedule hardcodes `byHourOfDay: [12]`, so every raw
+//      occurrence is timestamped at *noon*, while queryStart/queryEnd below
+//      are computed with `d.startOfDay` (*midnight*). A raw occurrence
+//      dated exactly on endDay therefore has a timestamp (noon) that is
+//      *after* an unpadded, midnight-aligned queryEnd, and would be missed
+//      by the range query even before any weekend shift is considered.
+// Combined, the minimum integer number of days needed is 3 (2 days of
+// weekend shift, plus rounding the extra half-day from the noon offset up
+// to a full day) — pad by exactly that much.
+const WEEKEND_SHIFT_PAD_DAYS = 3;
+
+// Same output as monthUtils.dayFromDate for a Date, without date-fns
+// format: over a multi-year window a daily schedule has thousands of
+// occurrences, and formatting them dominated the cost of this function.
+function formatOccurrenceDay(date: Date): string {
+  const year = String(date.getFullYear()).padStart(4, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function getOccurrencesBetween(
+  dateCond,
+  startDay: string,
+  endDay: string,
+): string[] {
+  const cond = new Condition(dateCond.op, 'date', dateCond.value, null);
+  const value = cond.getValue();
+
+  if (value.type !== 'recur') {
+    const singleDate =
+      typeof dateCond.value === 'string' ? dateCond.value : null;
+    if (singleDate && singleDate >= startDay && singleDate < endDay) {
+      return [singleDate];
+    }
+    return [];
+  }
+
+  // Build the recurrence schedule once — parsing a recurrence rule into an
+  // RSchedule is the dominant cost for sub-monthly schedules over a
+  // multi-year window when done per-occurrence (see task-6-brief.md for the
+  // measured numbers). Pull the whole padded range in a single pass instead
+  // of repeatedly probing one occurrence at a time.
+  const schedule = value.schedule;
+
+  const queryStart = d.startOfDay(
+    monthUtils.parseDate(monthUtils.addDays(startDay, -WEEKEND_SHIFT_PAD_DAYS)),
+  );
+  const queryEnd = d.startOfDay(
+    monthUtils.parseDate(monthUtils.addDays(endDay, WEEKEND_SHIFT_PAD_DAYS)),
+  );
+
+  const rawDates = schedule
+    .occurrences({ start: queryStart, end: queryEnd })
+    .toArray()
+    .map(occurrence => formatOccurrenceDay(occurrence.date));
+
+  if (!schedule.data.skipWeekend) {
+    return rawDates.filter(dt => dt >= startDay && dt < endDay);
+  }
+
+  const dates: string[] = [];
+  for (const rawDate of rawDates) {
+    const adjustedDate = formatOccurrenceDay(
+      getDateWithSkippedWeekend(
+        monthUtils.parseDate(rawDate),
+        schedule.data.weekendSolve,
+      ),
+    );
+    if (adjustedDate >= startDay && adjustedDate < endDay) {
+      dates.push(adjustedDate);
+    }
+  }
+  return dates;
+}
+
 export type ScheduleStatusType = ReturnType<typeof getStatus>;
 export type ScheduleStatuses = Map<ScheduleEntity['id'], ScheduleStatusType>;
 
@@ -463,32 +693,19 @@ export function computeSchedulePreviewTransactions(
       const isRecurring = scheduleIsRecurring(dateConditions);
 
       const dates = [schedule.next_date];
-      let day = d.startOfDay(monthUtils.parseDate(schedule.next_date));
       if (isRecurring) {
-        while (day <= upcomingPeriodEnd) {
-          const nextDate = getNextDate(dateConditions, day);
-
-          if (nextDate === null) {
-            break;
-          }
-
-          if (
-            d.startOfDay(monthUtils.parseDate(nextDate)) > upcomingPeriodEnd
-          ) {
-            break;
-          }
-
-          if (dates.includes(nextDate)) {
-            day = d.startOfDay(
-              monthUtils.parseDate(monthUtils.addDays(day, 1)),
-            );
-            continue;
-          }
-
-          dates.push(nextDate);
-          day = d.startOfDay(
-            monthUtils.parseDate(monthUtils.addDays(nextDate, 1)),
-          );
+        const day = d.startOfDay(monthUtils.parseDate(schedule.next_date));
+        // getOccurrencesBetween's range is [startDay, endDay) — endDay
+        // exclusive — but upcomingPeriodEnd is meant to be an inclusive
+        // boundary (an occurrence landing exactly on it should be included),
+        // so pass the day after it.
+        const occurrences = getOccurrencesBetween(
+          dateConditions,
+          monthUtils.dayFromDate(day),
+          monthUtils.dayFromDate(monthUtils.addDays(upcomingPeriodEnd, 1)),
+        );
+        for (const occurrence of occurrences) {
+          if (!dates.includes(occurrence)) dates.push(occurrence);
         }
       }
 

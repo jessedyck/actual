@@ -248,21 +248,7 @@ function TransactionListWithPreviews({
   const { mutate: updateAccount } = useUpdateAccountMutation();
   const { onBatchEdit } = useTransactionBatchActions();
 
-  const onDoneReconciling = useCallback(async () => {
-    // [fork:mc D-008] Foreign-currency accounts compare account amounts
-    if (isAccountCurrencyView) {
-      await finishMcReconciliation(account.id, reconcileAmount);
-    } else {
-      await reconciliation.finishReconciliation(account.id, reconcileAmount);
-    }
-
-    updateAccount({
-      account: {
-        ...account,
-        last_reconciled: new Date().getTime().toString(),
-      },
-    });
-
+  const onExitReconciling = useCallback(() => {
     setSearchParams(
       prev => {
         prev.delete('reconcile');
@@ -270,11 +256,29 @@ function TransactionListWithPreviews({
       },
       { replace: true },
     );
+  }, [setSearchParams]);
+
+  const onDoneReconciling = useCallback(async () => {
+    // [fork:mc D-008] Foreign-currency accounts compare account amounts
+    const didReconcile = isAccountCurrencyView
+      ? await finishMcReconciliation(account.id, reconcileAmount)
+      : await reconciliation.finishReconciliation(account.id, reconcileAmount);
+
+    if (didReconcile) {
+      updateAccount({
+        account: {
+          ...account,
+          last_reconciled: new Date().getTime().toString(),
+        },
+      });
+    }
+
+    onExitReconciling();
   }, [
     account,
     isAccountCurrencyView,
+    onExitReconciling,
     reconcileAmount,
-    setSearchParams,
     updateAccount,
   ]);
 
@@ -339,6 +343,7 @@ function TransactionListWithPreviews({
           account={account}
           targetBalance={reconcileAmount}
           onDone={onDoneReconciling}
+          onExit={onExitReconciling}
           onCreateTransaction={onCreateReconciliationTransaction}
         />
       )}

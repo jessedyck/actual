@@ -26,6 +26,7 @@ import { Checkbox, FormField, FormLabel } from '#components/forms';
 import { McAccountCurrencyFormat } from '#components/multi-currency/McAccountCurrencyFormat';
 import { OpSelect } from '#components/rules/RuleEditor';
 import { CustomUpcomingLength } from '#components/schedules/CustomUpcomingLength';
+import { ScheduleCalculatorAmountInput } from '#components/schedules/ScheduleCalculatorAmountInput';
 import { DateSelect } from '#components/select/DateSelect';
 import { RecurringSchedulePicker } from '#components/select/RecurringSchedulePicker';
 import { SelectedItemsButton } from '#components/table';
@@ -33,6 +34,7 @@ import { SimpleTransactionsTable } from '#components/transactions/SimpleTransact
 import { AmountInput, BetweenAmountInput } from '#components/util/AmountInput';
 import { GenericInput } from '#components/util/GenericInput';
 import { useDateFormat } from '#hooks/useDateFormat';
+import { useFeatureFlag } from '#hooks/useFeatureFlag';
 import { useLocale } from '#hooks/useLocale';
 import { useAccountCurrencyOf } from '#hooks/useMultiCurrency';
 import { SelectedProvider } from '#hooks/useSelected';
@@ -126,6 +128,7 @@ export function ScheduleEditForm({
   const { isNarrowWidth } = useResponsive();
   // [fork:mc D-018] A schedule's amount is in its account's currency
   const mcCurrency = useAccountCurrencyOf()(fields.account);
+  const mobileCalculatorEnabled = useFeatureFlag('mobileCalculator');
 
   return (
     <>
@@ -227,7 +230,15 @@ export function ScheduleEditForm({
             </SpaceBetween>
             {/* [fork:mc D-018] In the account's currency */}
             <McAccountCurrencyFormat accountId={fields.account}>
-              {fields.amountOp === 'isbetween' ? (
+              {isNarrowWidth && mobileCalculatorEnabled ? (
+                <ScheduleCalculatorAmountInput
+                  id="amount-field"
+                  amount={fields.amount}
+                  onChange={value =>
+                    dispatch({ type: 'set-field', field: 'amount', value })
+                  }
+                />
+              ) : fields.amountOp === 'isbetween' ? (
                 <BetweenAmountInput
                   // @ts-expect-error fix me
                   defaultValue={fields.amount}

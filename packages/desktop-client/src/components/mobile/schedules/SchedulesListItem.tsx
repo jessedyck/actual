@@ -11,8 +11,8 @@ import { View } from '@actual-app/components/view';
 import { format as monthUtilFormat } from '@actual-app/core/shared/months';
 // [fork:mc D-018]
 import { hundredthsToMinorUnits } from '@actual-app/core/shared/multi-currency';
-import type { ScheduleStatusType } from '@actual-app/core/shared/schedules';
 import { getScheduledAmount } from '@actual-app/core/shared/schedules';
+import type { ScheduleStatusType } from '@actual-app/core/shared/schedules';
 import type { ScheduleEntity } from '@actual-app/core/types/models';
 import type { WithRequired } from '@actual-app/core/types/util';
 

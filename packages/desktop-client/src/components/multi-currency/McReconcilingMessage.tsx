@@ -19,6 +19,7 @@ type McReconcilingMessageProps = {
   currency: string;
   targetBalance: number;
   onDone: () => void;
+  onExit: () => void;
   onCreateTransaction: (targetDiff: number) => void;
 };
 
@@ -27,6 +28,7 @@ export function McReconcilingMessage({
   currency,
   targetBalance,
   onDone,
+  onExit,
   onCreateTransaction,
 }: McReconcilingMessageProps) {
   const { t } = useTranslation();
@@ -91,7 +93,10 @@ export function McReconcilingMessage({
           </View>
         )}
         <View style={{ marginLeft: 15 }}>
-          <Button variant="primary" onPress={onDone}>
+          <Button
+            variant="primary"
+            onPress={targetDiff === 0 ? onDone : onExit}
+          >
             {targetDiff === 0
               ? t('Lock transactions')
               : t('Exit reconciliation')}

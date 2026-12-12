@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 import { CustomReportPage } from './custom-report-page';
+import { MonteCarloReportPage } from './monte-carlo-report-page';
 
 export class ReportsPage {
   readonly page: Page;
@@ -73,6 +74,24 @@ export class ReportsPage {
     return card;
   }
 
+  async goToMonteCarloPage() {
+    const card = await this.scrollDashboardCardIntoView(
+      /^Monte Carlo Analysis/,
+    );
+
+    await Promise.all([
+      this.page.waitForURL(/\/reports\/monte-carlo\/.+/),
+      card.click(),
+    ]);
+
+    return new MonteCarloReportPage(this.page);
+  }
+
+  /** The dashboard card titled `name`, brought into view */
+  async getDashboardCard(name: RegExp) {
+    return this.scrollDashboardCardIntoView(name);
+  }
+
   async goToBalanceForecastPage() {
     const gridItems = this.pageContent.locator('.react-grid-item');
     const count = await gridItems.count();
@@ -135,6 +154,16 @@ export class ReportsPage {
       .waitFor({ state: 'visible' });
   }
 
+  async selectYAxisBase(yAxisBase: string) {
+    await this.pageContent.getByRole('button', { name: 'Auto' }).click();
+    const option = this.page.getByRole('button', { name: yAxisBase });
+    await option.waitFor({ state: 'visible' });
+    await option.click();
+    await this.pageContent
+      .getByRole('button', { name: yAxisBase })
+      .waitFor({ state: 'visible' });
+  }
+
   async selectForecastSource(
     source: 'Scheduled transactions' | 'Tracking budget',
   ) {
@@ -177,5 +206,26 @@ export class ReportsPage {
     await this.pageContent
       .getByRole('button', { name: title })
       .click({ button: 'right' });
+  }
+
+  async selectReportCardMenuItem(title: string | RegExp, menuItem: string) {
+    await this.rightClickReportCard(title);
+    await this.page
+      .getByRole('menu')
+      .getByRole('button', { name: menuItem })
+      .click();
+  }
+
+  /** The font size, in pixels, of the number on the summary card `title` */
+  async getSummaryCardNumberFontSize(title: string | RegExp) {
+    const numberText = this.pageContent
+      .getByRole('button', { name: title })
+      .locator('[aria-label*="amount"]')
+      .locator('span')
+      .first();
+
+    return numberText.evaluate(element =>
+      parseFloat(getComputedStyle(element).fontSize),
+    );
   }
 }

@@ -606,7 +606,7 @@ budget-analysis-spreadsheet,spending-spreadsheet}.ts` and
     (`budgetsummary/BudgetSummary.tsx`), `McMonthRates` shows the month's
     rates; clicking one sets a rate for that month.
   - Mobile: the same in `mobile/budget/{BudgetPage,BudgetTable,
-ExpenseCategoryListItem,IncomeCategoryListItem}.tsx`; the budget menus
+    ExpenseCategoryListItem,IncomeCategoryListItem}.tsx`; the budget menus
     (`modals/{Envelope,Tracking}BudgetMenuModal.tsx`) get the currency item
     and name the currency next to _Budgeted_.
 - **Reports** add up budgets in one currency, the default one, each at its
