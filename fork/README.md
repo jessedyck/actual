@@ -20,6 +20,7 @@ can have its own. Amounts are converted at each month's average of the daily
 rates from [Frankfurter](https://frankfurter.dev) (free, no key) or rates
 you enter.
 
+How the data is stored is described in [DATA-FORMAT.md](DATA-FORMAT.md).
 Every difference from upstream is logged in [DEVIATIONS.md](DEVIATIONS.md) so
 the fork can switch to upstream's own implementation as it lands.
 

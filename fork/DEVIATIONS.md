@@ -46,6 +46,9 @@ retire fork code as it does.
 
 ## Core decision: what `amount` means
 
+The complete storage reference (columns, units, preferences, write rules)
+is [DATA-FORMAT.md](DATA-FORMAT.md).
+
 `transactions.amount` keeps its upstream meaning: the value in the
 **default currency** (upstream's single budget currency,
 `defaultCurrencyCode`). Balances, transfers, To Budget and reports keep

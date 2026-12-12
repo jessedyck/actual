@@ -14,6 +14,9 @@ still apply.
   change as one that could damage that data.
 - [`README.md`](README.md): what the fork does, its status table and a dated
   log of the work, newest first.
+- [`DATA-FORMAT.md`](DATA-FORMAT.md): how multi-currency data is stored:
+  columns, units, preferences, the rules every write keeps, and known
+  limitations. Read it before touching stored data or conversions.
 - [`DEVIATIONS.md`](DEVIATIONS.md): **every** difference from upstream, by
   ID (`D-001` … `D-019`). Each entry says which upstream files it touches and
   how to drop it once upstream has its own version ("_Reconcile:_").
@@ -44,10 +47,14 @@ it builds, so a failing commit never replaces the published image.
   edits are what make upstream merges manageable.
 - **Prefix everything the fork stores with `mc_`**: columns, tables, synced
   preference keys. Then an upstream migration can never collide with them.
-- **Know what the amounts mean** (see "Core decision" in `DEVIATIONS.md`):
+- **Know what the amounts mean** (the full reference is
+  [`DATA-FORMAT.md`](DATA-FORMAT.md)):
   - `amount` is always in the budget's default currency, in hundredths,
-    exactly as upstream stores it. Upstream (#9313, v26.12.0) now stores
-    every currency with two implied decimals, which matches this.
+    exactly as upstream stores it. Since #9313 (v26.12.0) upstream stores
+    every currency with two implied decimals. Fork conversions assume
+    `amount` is in the default currency's minor units, so the two agree only
+    for a 2-decimal default currency (see "Known limitations" in
+    `DATA-FORMAT.md`).
   - `mc_amount` is in the account's own currency, in that currency's
     **minor units** (JPY has no decimals, so ¥1000 is `1000`).
   - Fork code converts between them with `hundredthsToMinorUnits` /
