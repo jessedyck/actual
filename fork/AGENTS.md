@@ -89,9 +89,17 @@ Upstream release tags (`v26.12.0` …) sit on release branches, not on
 
 ### 2. Merge, never rebase
 
-Do the work on a working branch started from `multicurrency`, and **merge**
-upstream into it. Rebasing would rewrite pushed history and break the image
-`sha-` tags.
+`multicurrency` is **never merged into `master` or upstream**. It only ever
+takes upstream in. So keep every sync a real merge commit (`--no-ff`), and
+never squash, rebase or cherry-pick upstream commits onto it. A merge commit
+moves the shared starting point (`git merge-base`) up to the upstream commit
+you merged, so the next sync only shows newer upstream changes and only
+re-conflicts where both sides have moved since. Rebasing would also rewrite
+pushed history and break the image `sha-` tags.
+
+Do the work on a working branch started from `multicurrency`, then
+fast-forward `multicurrency` to it (`git push origin HEAD:multicurrency`), so
+the merge commit itself lands on the branch.
 
 ```bash
 git switch -c claude/<topic> origin/multicurrency
