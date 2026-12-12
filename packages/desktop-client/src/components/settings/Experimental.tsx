@@ -26,6 +26,9 @@ type FeatureToggleProps = {
   children: ReactNode;
   feedbackLink?: string;
   note?: ReactNode;
+  // [fork:mc D-007] A toggle shown nested under another
+  isSubFeature?: boolean;
+  subFeatures?: ReactNode;
 };
 
 function FeatureToggle({
@@ -35,6 +38,8 @@ function FeatureToggle({
   error,
   children,
   note,
+  isSubFeature = false,
+  subFeatures,
 }: FeatureToggleProps) {
   const enabled = useFeatureFlag(flagName);
   const [_, setFlagPref] = useSyncedPref(`flags.${flagName}`);
@@ -44,6 +49,7 @@ function FeatureToggle({
     <SettingsRow
       htmlFor={id}
       title={children}
+      isNested={isSubFeature}
       description={
         (note || (disableToggle && error)) && (
           <FeatureDetails note={note} error={disableToggle ? error : null} />
@@ -62,7 +68,9 @@ function FeatureToggle({
           />
         </FeatureControl>
       }
-    />
+    >
+      {subFeatures}
+    </SettingsRow>
   );
 }
 

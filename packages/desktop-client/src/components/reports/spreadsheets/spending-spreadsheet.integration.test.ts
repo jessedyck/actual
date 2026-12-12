@@ -23,6 +23,8 @@ it('excludes income from the tracking spending budget query', async () => {
 
   initServer({
     'make-filters-from-conditions': async () => ({ filters: [] }),
+    // [fork:mc D-017] Reports read each budget in the default currency
+    'tracking-budget-month': async () => [],
     'get-categories': async () => ({
       list: [
         {

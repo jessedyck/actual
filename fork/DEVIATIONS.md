@@ -7,7 +7,7 @@ to let the fork adopt upstream's own multi-currency work piece by piece and
 retire fork code as it does.
 
 - **Forked from:** `832f43da` (upstream `master`, 2026-10-13)
-- **Last upstream sync:** `832f43da`
+- **Last upstream sync:** `ffcd2664` (upstream v26.12.0, 2026-12-12)
 - **Branches:** `master` mirrors upstream and is never committed to. All fork
   work lives on `multicurrency`, which is what the Docker image is built from.
 
@@ -218,7 +218,13 @@ _Reconcile:_ remove both call sites once upstream converts amounts itself.
   group's description says that an account keeps one currency and each
   month's budgets count its transactions in their own currency.
 
-_Reconcile:_ remove the nesting and both guards with the flag. If upstream
+- Upstream removed sub-feature support from `FeatureToggle` and
+  `SettingsRow` (v26.12.0). The fork keeps its own copy: `isSubFeature` /
+  `subFeatures` on `FeatureToggle` (`settings/Experimental.tsx`) and
+  `isNested` on `SettingsRow` (`settings/SettingsRow.tsx`).
+
+_Reconcile:_ remove the nesting (and the restored `isSubFeature`, `subFeatures` and
+`isNested` props) and both guards with the flag. If upstream
 adds rate settings, move `mcRatesOnline` / `mcRatesUrl` into them.
 
 ### D-008: Reconcile and imports in the account's currency
@@ -801,6 +807,16 @@ git push origin multicurrency      # publishes a new image
 ```
 
 Update "Last upstream sync" above after each merge.
+
+Then tag the merge with the upstream release it contains and the upstream
+commit it's based on, and push the tag:
+
+```bash
+VERSION=$(node -p "require('./packages/desktop-client/package.json').version")
+git tag -a "v$VERSION-$(git rev-parse --short=7 upstream/master)" \
+  -m "Upstream v$VERSION ($(git rev-parse upstream/master))"
+git push origin --tags
+```
 
 ## Known upstream test quirk
 

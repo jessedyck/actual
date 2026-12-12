@@ -54,6 +54,13 @@ the fork can switch to upstream's own implementation as it lands.
 What was done, newest first. All of it was implemented by an AI assistant;
 [DEVIATIONS.md](DEVIATIONS.md) has the details of every change.
 
+- **2026-12-12** · Brought up to date with upstream v26.12.0 (upstream
+  commit `ffcd266`). Multi-currency carries over to upstream's new pieces:
+  the redesigned mobile budget and account menus, account groups on the
+  mobile accounts page and in new accounts, and "Exit reconciliation" now
+  leaving reconciliation without locking, also in foreign-currency
+  accounts. Each sync is tagged in git with the upstream version and the
+  upstream commit it's based on, for example `v26.12.0-ffcd266`.
 - **2026-10-24** · The server shows the same version as the app, both
   with the commit they were built from (for example `v26.10.0+abc1234`), and
   Settings says when they differ. An account can be set to the default

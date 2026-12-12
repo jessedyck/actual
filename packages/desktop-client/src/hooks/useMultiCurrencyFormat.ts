@@ -10,7 +10,6 @@ import {
   currencyToAmount,
   getNumberFormat,
   integerToAmount,
-  integerToCurrency,
   parseNumberFormat,
 } from '@actual-app/core/shared/util';
 import type { IntegerAmount } from '@actual-app/core/shared/util';
@@ -80,7 +79,10 @@ export function useMultiCurrencyFormat(): MultiCurrencyFormatter {
       format: numberFormat,
       decimalPlaces: hideFraction ? 0 : places,
     });
-    const text = withSymbol(integerToCurrency(value, formatter, places), code);
+    const text = withSymbol(
+      formatter.format(integerToAmount(value, places)),
+      code,
+    );
     return withSign && value >= 0 ? `+${text}` : text;
   }
 

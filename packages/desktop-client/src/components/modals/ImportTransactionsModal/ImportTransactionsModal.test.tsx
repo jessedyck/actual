@@ -15,6 +15,12 @@ vi.mock('@actual-app/core/platform/client/connection', () => ({
   send: vi.fn(),
 }));
 
+// [fork:mc D-008] The currency note looks up the account through `send`,
+// which these tests mock call by call
+vi.mock('#components/multi-currency/McImportCurrencyNote', () => ({
+  McImportCurrencyNote: () => null,
+}));
+
 const mockPrefs = {};
 vi.mock('#hooks/useSyncedPrefs', () => ({
   useSyncedPrefs: () => [mockPrefs, vi.fn()],
